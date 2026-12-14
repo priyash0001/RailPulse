@@ -8,8 +8,9 @@ import {
   ShareTokenData,
   ApiResponse
 } from '@railpulse/types';
+import { env } from '@/config/env';
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+const API_BASE_URL = env.apiUrl;
 
 async function fetchJson<T>(endpoint: string, options?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE_URL}${endpoint}`, options);

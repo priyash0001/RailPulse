@@ -20,6 +20,7 @@ import {
 import { searchStations } from './providers/railradar.ts';
 
 const app = express();
+app.set('trust proxy', 1);
 const shareTokensStore = new Map<string, ShareTokenData>();
 
 app.use(cors({
@@ -224,6 +225,20 @@ app.get('/api/v1/shares/:token', async (req: Request, res: Response, next: NextF
   }
 });
 
+app.use((_req: Request, res: Response) => {
+  res.status(404).json({
+    data: null,
+    meta: {
+      requestId: `req_${crypto.randomBytes(6).toString('hex')}`,
+      timestamp: new Date().toISOString()
+    },
+    error: {
+      code: 'NOT_FOUND',
+      message: 'API route not found.'
+    }
+  });
+});
+
 app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
   const apiError = err instanceof ApiError
     ? err
@@ -242,16 +257,20 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
   });
 });
 
-const server = app.listen(config.port, () => {
-  console.log(`RailPulse API listening on http://localhost:${config.port}`);
-});
+if (!process.env.VERCEL) {
+  const server = app.listen(config.port, () => {
+    console.log(`RailPulse API listening on http://localhost:${config.port}`);
+  });
 
-server.on('error', (err: NodeJS.ErrnoException) => {
-  if (err.code === 'EADDRINUSE') {
-    console.error(`\n❌ [RailPulse API Error] Port ${config.port} is already in use.`);
-    console.error(`Run this command in PowerShell to free port ${config.port}:`);
-    console.error(`  Stop-Process -Id (Get-NetTCPConnection -LocalPort ${config.port}).OwningProcess -Force\n`);
-    process.exit(1);
-  }
-  console.error('❌ Server startup error:', err);
-});
+  server.on('error', (err: NodeJS.ErrnoException) => {
+    if (err.code === 'EADDRINUSE') {
+      console.error(`\n❌ [RailPulse API Error] Port ${config.port} is already in use.`);
+      console.error(`Run this command in PowerShell to free port ${config.port}:`);
+      console.error(`  Stop-Process -Id (Get-NetTCPConnection -LocalPort ${config.port}).OwningProcess -Force\n`);
+      process.exit(1);
+    }
+    console.error('❌ Server startup error:', err);
+  });
+}
+
+export default app;
