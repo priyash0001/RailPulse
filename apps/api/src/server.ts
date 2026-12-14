@@ -4,10 +4,11 @@ import type { NextFunction, Request, Response } from 'express';
 import cors from 'cors';
 import { rateLimit } from 'express-rate-limit';
 import crypto from 'crypto';
-import type { ApiResponse, ShareTokenData } from '@railpulse/types';
+import type { ApiResponse } from '@railpulse/types';
 import { config } from './config.ts';
 import { ApiError } from './errors.ts';
 import { toTrainNumber } from './ids.ts';
+import { decodeShareToken, encodeShareToken } from './shareToken.ts';
 import {
   getAnalytics,
   getJourneyContext,
@@ -21,7 +22,6 @@ import { searchStations } from './providers/railradar.ts';
 
 const app = express();
 app.set('trust proxy', 1);
-const shareTokensStore = new Map<string, ShareTokenData>();
 
 app.use(cors({
   origin: true,
@@ -183,21 +183,18 @@ app.post('/api/v1/shares', shareLimiter, async (req: Request, res: Response, nex
 
     const live = await getLiveStatus(number).catch(() => null);
     const train = await getTrainDetails(number);
-    const token = crypto.randomBytes(16).toString('hex');
     const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
-
-    const shareData: ShareTokenData = {
-      token,
+    const createdAt = new Date().toISOString();
+    const token = encodeShareToken({
       journeyId: live?.journeyId || String(journeyId || `jny_${number}`),
       trainNumber: live?.trainNumber || train.number,
       trainName: live?.trainName || trainName || train.name,
       origin: origin || train.originStationName,
       destination: destination || train.destinationStationName,
       expiresAt,
-      createdAt: new Date().toISOString()
-    };
+      createdAt
+    });
 
-    shareTokensStore.set(token, shareData);
     res.json(wrapResponse({
       token,
       expiresAt,
@@ -210,14 +207,7 @@ app.post('/api/v1/shares', shareLimiter, async (req: Request, res: Response, nex
 
 app.get('/api/v1/shares/:token', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const share = shareTokensStore.get(req.params.token);
-    if (!share) {
-      throw new ApiError(404, 'SHARE_NOT_FOUND', 'This share link is invalid or has expired.');
-    }
-    if (new Date(share.expiresAt).getTime() < Date.now()) {
-      shareTokensStore.delete(req.params.token);
-      throw new ApiError(410, 'SHARE_EXPIRED', 'This share link has expired.');
-    }
+    const share = decodeShareToken(req.params.token);
     const liveStatus = await getLiveStatus(share.trainNumber);
     res.json(wrapResponse({ share, liveStatus }));
   } catch (err) {
